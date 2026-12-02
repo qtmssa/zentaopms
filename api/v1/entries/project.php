@@ -31,6 +31,9 @@ class projectEntry extends entry
         if(isset($data->status) and $data->status == 'fail') return $this->sendError(zget($data, 'code', 400), $data->message);
 
         $project = $this->format($data->data->project, 'openedBy:user,openedDate:time,lastEditedBy:user,lastEditedDate:time,closedBy:user,closedDate:time,canceledBy:user,canceledDate:time,realBegan:date,realEnd:date,PM:user,whitelist:userList,deleted:bool');
+        $projectModel = $this->loadModel('project');
+        if((int)$project->id !== (int)$projectID || !$projectModel->checkPriv($projectID)) return $this->sendError(403, 'Access not allowed');
+        $project->githubRepository = $projectModel->getGitHubRepository((int)$projectID);
         if(!$project->multiple) $project->executionID = $this->loadModel('execution')->getNoMultipleID($projectID);
 
         $this->loadModel('testcase');
@@ -101,7 +104,10 @@ class projectEntry extends entry
     {
         $control = $this->loadController('project', 'edit');
 
-        $oldProject     = $this->loadModel('project')->getByID($projectID);
+        $projectModel   = $this->loadModel('project');
+        $oldProject     = $projectModel->getByID($projectID);
+        if(!$oldProject || !empty($oldProject->deleted)) return $this->sendError(404, '404 Not found');
+        if(!$projectModel->checkPriv($projectID)) return $this->sendError(403, 'Access not allowed');
         $linkedProducts = $this->loadModel('product')->getProducts($projectID);
 
         $useCode = $this->checkCodeUsed();
@@ -109,6 +115,11 @@ class projectEntry extends entry
         $fields = 'name,begin,end,acl,parent,desc,PM,whitelist,model,days,budget,budgetUnit,workflowGroup';
         if($useCode) $fields .= ',code';
         $this->batchSetPost($fields, $oldProject);
+        $this->setPost('storyType', empty($oldProject->storyType) ? array() : explode(',', $oldProject->storyType));
+        if(is_object($this->requestBody) && property_exists($this->requestBody, 'githubRepository'))
+        {
+            $this->setPost('githubRepository', $this->requestBody->githubRepository);
+        }
 
         $products = array();
         $plans    = array();
@@ -127,6 +138,7 @@ class projectEntry extends entry
         if(!isset($data->result)) return $this->sendError(400, 'error');
 
         $project = $this->project->getByID($projectID);
+        $project->githubRepository = $this->project->getGitHubRepository((int)$projectID);
         return $this->send(200, $this->format($project, 'openedBy:user,openedDate:time,lastEditedBy:user,lastEditedDate:time,closedBy:user,closedDate:time,canceledBy:user,canceledDate:time,realBegan:date,realEnd:date,PM:user,whitelist:userList,deleted:bool'));
     }
 

@@ -46,8 +46,10 @@ class projectsEntry extends entry
             $pager  = $data->data->pager;
             $users  = $data->data->users;
             $result = array();
+            $repositories = $this->loadModel('project')->getGitHubRepositories(array_column((array)$data->data->projectStats, 'id'));
             foreach($data->data->projectStats as $project)
             {
+                $project->githubRepository = $repositories[$project->id] ?? '';
                 $result[] = $this->format($project, 'openedBy:user,openedDate:time,lastEditedBy:user,lastEditedDate:time,closedBy:user,closedDate:time,canceledBy:user,canceledDate:time,realBegan:date,realEnd:date,whitelist:userList,deleted:bool');
             }
 
@@ -79,6 +81,7 @@ class projectsEntry extends entry
 
         $fields = 'name,begin,end,products,multiple';
         $this->batchSetPost($fields);
+        $this->setPost('githubRepository', $this->request('githubRepository'));
 
         $_POST['hasProduct'] = isset($_POST['products']) ? 1 : 0;
 
@@ -112,6 +115,7 @@ class projectsEntry extends entry
         if(!isset($data->result)) return $this->sendError(400, 'error');
 
         $project = $this->loadModel('project')->getByID($data->id);
+        $project->githubRepository = $this->project->getGitHubRepository((int)$data->id);
 
         return $this->send(201, $this->format($project, 'openedBy:user,openedDate:time,lastEditedBy:user,lastEditedDate:time,closedBy:user,closedDate:time,canceledBy:user,canceledDate:time,realBegan:date,realEnd:date,PM:user,whitelist:userList,deleted:bool'));
     }

@@ -83,7 +83,14 @@ formGridPanel
     set::modeSwitcher(false),
     set::defaultMode('full'),
     set::title($lang->project->edit),
-    set::fields($fields)
+    set::fields($fields),
+    formGroup(
+        set::label('入口 GitHub 仓库地址'),
+        set::name('githubRepository'),
+        set::value($githubRepository),
+        set::required(true),
+        set::control('url')
+    )
 );
 
 render();

@@ -101,12 +101,12 @@ formGridPanel
     set::title($lang->project->create),
     set::fullModeOrders(array('begin,days,PM,budget', !empty($config->setCode) ? 'parent,hasProduct,name,code,begin' : 'parent,name,hasProduct,begin')),
     set::fields($fields),
-    !empty($config->projectInitialization) ? formGroup(
+    formGroup(
         set::label('入口 GitHub 仓库地址'),
         set::name('githubRepository'),
         set::required(true),
         set::control('url')
-    ) : null,
+    ),
     set::loadUrl($loadUrl)
 );
 

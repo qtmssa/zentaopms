@@ -431,36 +431,31 @@ class project extends control
             $project  = $this->projectZen->prepareCreateExtras($postData, $copyProjectID);
             if(dao::isError()) return $this->send(array('result' => 'fail', 'message' => dao::getError()));
 
-            $managed = !empty($this->config->projectInitialization);
-            $repository = trim((string)($this->post->githubRepository ?? ''));
-            if($managed && !preg_match('~\Ahttps://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/?\z~i', $repository))
+            $repository = $this->project->normalizeGitHubRepository($_POST['githubRepository'] ?? null);
+            if($repository === null)
             {
-                return $this->sendError('请填写入口 GitHub 仓库地址，例如 https://github.com/owner/repository。');
+                return $this->send(array('result' => 'fail', 'message' => array('githubRepository' => '请填写入口 GitHub 仓库地址，例如 https://github.com/owner/repository。')));
             }
 
-            if($managed) $this->dbh->beginTransaction();
+            $this->dbh->beginTransaction();
             try
             {
                 $projectID = $this->project->create($project, $postData);
-                if(dao::isError())
+                if($projectID === false || dao::isError())
                 {
-                    if($managed) $this->dbh->rollBack();
+                    $this->dbh->rollBack();
                     return $this->send(array('result' => 'fail', 'message' => dao::getError()));
                 }
-                if($managed)
+                if(!$this->project->saveGitHubRepository($projectID, $repository))
                 {
-                    $saved = $this->loadModel('setting')->setItem("system.project.f467.repository$projectID", $repository);
-                    if(!$saved)
-                    {
-                        $this->dbh->rollBack();
-                        return $this->sendError('入口 GitHub 仓库保存失败。');
-                    }
-                    $this->dbh->commit();
+                    $this->dbh->rollBack();
+                    return $this->send(array('result' => 'fail', 'message' => '入口 GitHub 仓库保存失败。'));
                 }
+                $this->dbh->commit();
             }
             catch(Throwable $error)
             {
-                if($managed && $this->dbh->inTransaction()) $this->dbh->rollBack();
+                if($this->dbh->inTransaction()) $this->dbh->rollBack();
                 throw $error;
             }
             if($project->model == 'kanban') $this->project->addTeamMembers($projectID, $project, (array)$this->post->teamMembers);
@@ -507,6 +502,10 @@ class project extends control
     public function edit(int $projectID, string $from = '', int $programID = 0, string $extra = '')
     {
         $project = $this->project->getByID($projectID);
+        if(!$project || !empty($project->deleted) || !$this->project->checkPriv($projectID))
+        {
+            return $this->send(array('result' => 'fail', 'code' => 403, 'message' => $this->lang->project->accessDenied));
+        }
         $this->project->setMenu($projectID);
 
         if($project->model == 'kanban')
@@ -531,8 +530,35 @@ class project extends control
             $newProject      = $this->projectZen->prepareProject($postData, $project->hasProduct);
             if(dao::isError()) return $this->send(array('result' => 'fail', 'message' => dao::getError()));
 
-            $changes = $this->project->update($newProject, $project, $postProductData);
-            if(dao::isError()) return $this->send(array('result' => 'fail', 'message' => dao::getError()));
+            $updateRepository = array_key_exists('githubRepository', $_POST);
+            $value = $updateRepository ? $_POST['githubRepository'] : $this->project->getGitHubRepository($projectID);
+            $repository = $this->project->normalizeGitHubRepository($value);
+            if($repository === null) return $this->send(array('result' => 'fail', 'message' => array('githubRepository' => '请填写入口 GitHub 仓库地址，例如 https://github.com/owner/repository。')));
+
+            if($updateRepository) $this->dbh->beginTransaction();
+            try
+            {
+                $changes = $this->project->update($newProject, $project, $postProductData);
+                if($changes === false || dao::isError())
+                {
+                    if($updateRepository) $this->dbh->rollBack();
+                    return $this->send(array('result' => 'fail', 'message' => dao::getError()));
+                }
+                if($updateRepository)
+                {
+                    if(!$this->project->saveGitHubRepository($projectID, $repository))
+                    {
+                        $this->dbh->rollBack();
+                        return $this->send(array('result' => 'fail', 'message' => '入口 GitHub 仓库保存失败。'));
+                    }
+                    $this->dbh->commit();
+                }
+            }
+            catch(Throwable $error)
+            {
+                if($updateRepository && $this->dbh->inTransaction()) $this->dbh->rollBack();
+                throw $error;
+            }
 
             if($changes)
             {
@@ -557,6 +583,7 @@ class project extends control
         if(!empty($output['category']))      $project->category      = $output['category'];
 
         $this->projectZen->buildEditForm($projectID, $project, $from, $programID);
+        $this->view->githubRepository = $this->project->getGitHubRepository($projectID);
         $this->display();
     }
 

@@ -314,6 +314,61 @@ class projectModel extends model
     }
 
     /**
+     * Get the F467 repository stored for a project.
+     */
+    public function getGitHubRepository(int $projectID): string
+    {
+        return $this->getGitHubRepositories(array($projectID))[$projectID] ?? '';
+    }
+
+    /**
+     * Load repository settings for the projects already selected by the caller.
+     */
+    public function getGitHubRepositories(array $projectIDs): array
+    {
+        if(!$projectIDs) return array();
+
+        $keys = array();
+        foreach($projectIDs as $projectID) $keys[$projectID] = "repository$projectID";
+
+        $values = $this->dao->select('`key`,value')->from(TABLE_CONFIG)
+            ->where('owner')->eq('system')->andWhere('module')->eq('project')
+            ->andWhere('section')->eq('f467')->andWhere('`key`')->in($keys)
+            ->andWhere('vision')->eq('')->fetchPairs();
+
+        $repositories = array();
+        foreach($keys as $projectID => $key) $repositories[$projectID] = (string)($values[$key] ?? '');
+        return $repositories;
+    }
+
+    /**
+     * Save the F467 repository using the existing project setting.
+     */
+    public function saveGitHubRepository(int $projectID, string $repository): bool
+    {
+        $this->dao->replace(TABLE_CONFIG)->data(array(
+            'owner'   => 'system',
+            'module'  => 'project',
+            'section' => 'f467',
+            'key'     => "repository$projectID",
+            'vision'  => '',
+            'value'   => $repository
+        ))->exec();
+        return !dao::isError();
+    }
+
+    /**
+     * Normalize a repository submitted through the project form or REST API.
+     */
+    public function normalizeGitHubRepository(mixed $value): ?string
+    {
+        if(!is_string($value)) return null;
+        $repository = trim($value);
+        if(strlen($repository) > 512 || !preg_match('~\Ahttps://github\.com/[A-Za-z0-9-]+/([A-Za-z0-9_.-]+)/?\z~i', $repository, $matches)) return null;
+        return in_array($matches[1], array('.', '..'), true) ? null : $repository;
+    }
+
+    /**
      * 通过影子产品ID获取一条项目记录。
      * Get a project by its shadow product.
      *

@@ -36,6 +36,16 @@ if(helper::hasFeature('program'))
 }
 
 $status = $this->processStatus('project', $project);
+if(isset($initializationStatus))
+{
+    $report = $initializationReceipt['report'] ?? array();
+    $initializationDetails = array($initializationStatus, $initializationRequest);
+    if(isset($initializationReceipt['message'])) $initializationDetails[] = $initializationReceipt['message'];
+    if(!empty($initializationReceipt['missing'])) $initializationDetails[] = implode('、', $initializationReceipt['missing']);
+    if($report) $initializationDetails[] = ($report['id'] ?? '') . ' / ' . ($report['revision'] ?? '');
+    $status = div(setClass('flex gap-2 items-center'), $status,
+        span(htmlspecialchars(implode(' · ', array_filter($initializationDetails)), ENT_QUOTES, 'UTF-8')));
+}
 
 $relatedProducts = null;
 if($project->hasProduct)

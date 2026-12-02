@@ -11,6 +11,19 @@ declare(strict_types=1);
 namespace zin;
 
 modalHeader();
+if(!empty($initializationOnly))
+{
+    formPanel
+    (
+        div('启动后，项目会在资源分配完成时开始初始化。'),
+        $previousRequestID ? formHidden('previousRequestID', $previousRequestID) : null,
+        $previousRequestID ? checkbox(set::name('confirmNewSettings'), set::value('1'),
+            set::text('设置已变更，以当前设置重新发起初始化')) : null,
+        input(set::type('hidden'), set::name('initialization'), set::value('1'))
+    );
+    render();
+    return;
+}
 formPanel
 (
     formGroup

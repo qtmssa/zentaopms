@@ -431,8 +431,38 @@ class project extends control
             $project  = $this->projectZen->prepareCreateExtras($postData, $copyProjectID);
             if(dao::isError()) return $this->send(array('result' => 'fail', 'message' => dao::getError()));
 
-            $projectID = $this->project->create($project, $postData);
-            if(dao::isError()) return $this->send(array('result' => 'fail', 'message' => dao::getError()));
+            $managed = !empty($this->config->projectInitialization);
+            $repository = trim((string)($this->post->githubRepository ?? ''));
+            if($managed && !preg_match('~\Ahttps://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+/?\z~i', $repository))
+            {
+                return $this->sendError('请填写入口 GitHub 仓库地址，例如 https://github.com/owner/repository。');
+            }
+
+            if($managed) $this->dbh->beginTransaction();
+            try
+            {
+                $projectID = $this->project->create($project, $postData);
+                if(dao::isError())
+                {
+                    if($managed) $this->dbh->rollBack();
+                    return $this->send(array('result' => 'fail', 'message' => dao::getError()));
+                }
+                if($managed)
+                {
+                    $saved = $this->loadModel('setting')->setItem("system.project.f467.repository$projectID", $repository);
+                    if(!$saved)
+                    {
+                        $this->dbh->rollBack();
+                        return $this->sendError('入口 GitHub 仓库保存失败。');
+                    }
+                    $this->dbh->commit();
+                }
+            }
+            catch(Throwable $error)
+            {
+                if($managed && $this->dbh->inTransaction()) $this->dbh->rollBack();
+                throw $error;
+            }
             if($project->model == 'kanban') $this->project->addTeamMembers($projectID, $project, (array)$this->post->teamMembers);
             $actionID = $this->loadModel('action')->create('project', $projectID, 'opened');
 
@@ -659,6 +689,13 @@ class project extends control
         $this->view->title        = $this->lang->project->view;
         $this->view->projectID    = $projectID;
         $this->view->project      = $project;
+        if(!empty($this->config->projectInitialization) && $this->project->checkPriv($projectID))
+        {
+            $initialization = $this->projectInitialization('read', $projectID);
+            $this->view->initializationStatus = ProjectInitializationBridge::label($initialization);
+            $this->view->initializationRequest = $initialization['request_id'] ?? '';
+            $this->view->initializationReceipt = $initialization['receipt'] ?? array();
+        }
         $this->view->products     = $products;
         $this->view->actions      = $this->loadModel('action')->getList('project', $projectID);
         $this->view->teamMembers  = $this->project->getTeamMembers($projectID);
@@ -1450,6 +1487,34 @@ class project extends control
     {
         $project = $this->project->getByID($projectID);
 
+        if(!empty($this->config->projectInitialization))
+        {
+            if(empty($project) || $project->type !== 'project' || !empty($project->deleted)
+                || !$this->project->checkPriv($projectID) || !common::hasPriv('project', 'start'))
+            {
+                return $this->sendError($this->lang->project->accessDenied);
+            }
+
+            if(!empty($_POST))
+            {
+                if(!projectModel::isClickable($project, 'start')) return $this->sendError($this->lang->project->accessDenied);
+                $previous = ($this->post->confirmNewSettings === '1') ? (string)$this->post->previousRequestID : null;
+                $result = $this->projectInitialization('start', $projectID, $previous);
+                $label  = ProjectInitializationBridge::label($result);
+                if(!in_array($result['status'], array('allocating_resources', 'published', 'delivery_pending')))
+                {
+                    return $this->sendError($label);
+                }
+                return $this->send(array('result' => 'success', 'message' => $label,
+                    'closeModal' => true, 'load' => true, 'initialization' => $result));
+            }
+            $this->view->project = $project;
+            $current = $this->projectInitialization('read', $projectID);
+            $this->view->previousRequestID = $current['status'] === 'published' ? $current['request_id'] : '';
+            $this->view->initializationOnly = true;
+            return $this->display('project', 'start');
+        }
+
         if(!empty($_POST))
         {
             $postData = form::data($this->config->project->form->start, $projectID);
@@ -1464,6 +1529,13 @@ class project extends control
         }
 
         $this->projectZen->buildStartForm($project);
+    }
+
+    private function projectInitialization(string $action, int $projectID, ?string $previous = null): array
+    {
+        require_once __DIR__ . '/initializationbridge.php';
+        return ProjectInitializationBridge::run((array)$this->config->projectInitialization, $action,
+            $projectID, $this->app->user->account, $previous);
     }
 
     /**

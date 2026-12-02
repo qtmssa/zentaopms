@@ -716,7 +716,7 @@ class project extends control
         $this->view->title        = $this->lang->project->view;
         $this->view->projectID    = $projectID;
         $this->view->project      = $project;
-        if(!empty($this->config->projectInitialization) && $this->project->checkPriv($projectID))
+        if(!helper::isApiRequest() && !empty($this->config->projectInitialization) && $this->project->checkPriv($projectID))
         {
             $initialization = $this->projectInitialization('read', $projectID);
             $this->view->initializationStatus = ProjectInitializationBridge::label($initialization);

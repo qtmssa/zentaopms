@@ -1514,6 +1514,33 @@ class project extends control
     {
         $project = $this->project->getByID($projectID);
 
+        if(isset($this->config->grmResourceSocket) && $this->config->grmResourceSocket !== '')
+        {
+            if(!$project || (int)$project->id !== $projectID || $project->type !== 'project' || !empty($project->deleted)
+                || !$this->project->checkPriv($projectID) || !common::hasPriv('project', 'start')
+                || (!empty($_POST) && !projectModel::isClickable($project, 'start')))
+                return $this->sendError($this->lang->project->accessDenied);
+
+            $usesInitialization = !empty($this->config->projectInitialization) && method_exists($this, 'projectInitialization');
+            if($usesInitialization && (((array)$this->config->projectInitialization)['instance'] ?? null) !== ($this->config->grmKeyInstance ?? ''))
+                return $this->sendError('禅道初始化实例与 GRM 实例配置不一致。');
+            require_once __DIR__ . '/grmstartresources.php';
+            $resources = GrmStartResources::read($this->config, $projectID, $this->app->wwwRoot);
+            $this->view->grmResources = $resources;
+
+            if(!empty($_POST))
+            {
+                $expectedRevision = $_POST['expectedResourceRevision'] ?? null;
+                if(($resources['ready'] || $expectedRevision !== null)
+                    && (!$resources['ready'] || !is_string($expectedRevision) || $expectedRevision !== $resources['revision']))
+                    return $this->sendError('资源分配已变更，请重新打开启动表单核对总控节点和目录。');
+            }
+
+            // F467 owns registration, allocation waits and replay of already published requests.
+            if(!empty($_POST) && !$usesInitialization && !$resources['ready'])
+                return $this->sendError($resources['message']);
+        }
+
         if(!empty($this->config->projectInitialization))
         {
             if(empty($project) || $project->type !== 'project' || !empty($project->deleted)
@@ -1526,7 +1553,7 @@ class project extends control
             {
                 if(!projectModel::isClickable($project, 'start')) return $this->sendError($this->lang->project->accessDenied);
                 $previous = ($this->post->confirmNewSettings === '1') ? (string)$this->post->previousRequestID : null;
-                $result = $this->projectInitialization('start', $projectID, $previous);
+                $result = $this->projectInitialization('start', $projectID, $previous, $expectedRevision ?? null);
                 $label  = ProjectInitializationBridge::label($result);
                 if(!in_array($result['status'], array('allocating_resources', 'published', 'delivery_pending')))
                 {
@@ -1558,11 +1585,11 @@ class project extends control
         $this->projectZen->buildStartForm($project);
     }
 
-    private function projectInitialization(string $action, int $projectID, ?string $previous = null): array
+    private function projectInitialization(string $action, int $projectID, ?string $previous = null, ?string $expectedRevision = null): array
     {
         require_once __DIR__ . '/initializationbridge.php';
         return ProjectInitializationBridge::run((array)$this->config->projectInitialization, $action,
-            $projectID, $this->app->user->account, $previous);
+            $projectID, $this->app->user->account, $previous, $this->config, $this->app->wwwRoot, $expectedRevision);
     }
 
     /**

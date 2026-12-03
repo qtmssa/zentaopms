@@ -88,6 +88,7 @@ $routes['/programs/:id/projects'] = 'projects';
 $routes['/products/:id/projects'] = 'productProjects';
 $routes['/projects']              = 'projects';
 $routes['/projects/:id']          = 'project';
+$routes['/projects/:id/grmkey']   = 'projectGrmKey';
 
 $routes['/projects/:id/executions'] = 'executions';
 $routes['/executions']              = 'executions';

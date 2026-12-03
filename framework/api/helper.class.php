@@ -313,6 +313,7 @@ class helper extends baseHelper
             423 => "423 Locked",
             424 => "424 Failed Dependency",
             426 => "426 Upgrade Required",
+            503 => "503 Service Unavailable",
         );
 
         header("Access-Control-Allow-Origin: *");
